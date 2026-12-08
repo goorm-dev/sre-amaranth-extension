@@ -18,6 +18,9 @@
 //   DELETE /api/feedback?k=…&at=<ts>  또는 &all=1       읽고 처리한 것 지우기
 //   SLACK_WEBHOOK 이 있으면 요청이 올 때마다 거기로도 쏜다 (DM 받기용).
 //
+//   POST /api/ping                        { u, v, p }  사용 중 신호. 기기마다 무작위 ID, 하루 한 번
+//   GET  /api/usage?k=<FEEDBACK_KEY>                   → { d1, d7, d30, ... }  관리자만
+//
 //   GET  /api/me?u=<selfId>&k=<writeKey>              → { rooms[], at }
 //   PUT  /api/me?u=<selfId>&k=<writeKey>  { rooms[], at }
 //
@@ -75,13 +78,15 @@ const store = new Store(DATA);
 const CREATE_PER_HOUR = 60;
 // 개선 요청. 사람이 손으로 적는 것이라 자주 보낼 일이 없다.
 const FEEDBACK_PER_HOUR = 20;
+// 사용 중 신호. 기기당 하루 한 번이지만 사무실은 공인 IP 하나를 같이 쓴다.
+const PING_PER_HOUR = 600;
 // 키를 틀리는 건 정상 사용에서 거의 없는 일이다. 반복되면 찍어 보는 중이다.
 // 키가 18바이트라 맞힐 가능성은 없지만, 두들기는 것 자체를 막는다.
 // 생성이 막히면 그 방 조회가 "없는 방" 이 되어 이 계정까지 갉아먹는다.
 // 한쪽이 막혔다고 읽기까지 막히면 안 되므로 여유를 둔다.
 const BAD_KEY_PER_HOUR = 120;
 
-const buckets = { create: new Map(), badKey: new Map(), feedback: new Map() };
+const buckets = { create: new Map(), badKey: new Map(), feedback: new Map(), ping: new Map() };
 function tooMany(kind, ip, limit) {
   const m = buckets[kind];
   const now = Date.now(), hour = 60 * 60 * 1000;
@@ -174,6 +179,23 @@ const server = http.createServer(async (req, res) => {
   // ALB 의 healthcheck-path 는 인그레스 하나에 하나뿐이라 웹(/healthz)과 같은 길을 쓴다.
   if (url.pathname === '/api/healthz' || url.pathname === '/healthz') {
     return send(res, 200, { ok: true });
+  }
+
+  // ── 사용 중 신호 ──────────────────────────────────────────────────
+  if (url.pathname === '/api/ping' && req.method === 'POST') {
+    if (tooMany('ping', clientIp(req), PING_PER_HOUR)) return send(res, 429, { error: 'too many' });
+    let b;
+    try { b = await readBody(req, 1024); } catch (e) { return send(res, 400, { error: 'bad request' }); }
+    const u = str(b.u, 64);
+    if (!/^[\w-]{16,64}$/.test(u)) return send(res, 400, { error: 'bad request' });
+    const p = ['ext', 'web', 'apk'].includes(b.p) ? b.p : '?';
+    const ok = store.ping(u, str(b.v, 16), p);
+    return send(res, ok ? 200 : 409, { ok });
+  }
+  if (url.pathname === '/api/usage' && req.method === 'GET') {
+    const k = str(url.searchParams.get('k'), 64);
+    if (!(FEEDBACK_KEY && timingSafeEq(k, FEEDBACK_KEY))) return badKey(req, res);
+    return send(res, 200, store.usage());
   }
 
   // ── 개선 요청 ──────────────────────────────────────────────────────

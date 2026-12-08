@@ -618,6 +618,8 @@
     setTimeout(() => note.remove(), 8000);
   }
   if (window.top === window && GW.weekend && GW.weekend.isNewForm(location.hash)) fillWeekendForm();
+  // 사용 중 신호 (하루 한 번, 이름 없이). 팝업을 안 여는 사람도 그룹웨어는 연다.
+  if (window.top === window && GW.feedback) GW.feedback.ping('ext', chrome.runtime.getManifest().version);
 
   // 근태신청서·결재 같은 별도 팝업 창에는 띄우지 않는다.
   // 아마란스가 window.open() 으로 여는 창이라 opener 가 잡힌다.

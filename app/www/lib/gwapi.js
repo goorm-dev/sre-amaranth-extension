@@ -141,6 +141,9 @@
       breakMin: r.exceptworkTm || 0,
       inAt: hhmm(r.appcomeTm) || hhmm(r.comeTm),
       outAt: hhmm(r.appleaveTm) || hhmm(r.leaveTm),
+      // 실제 타각. 반차 날 inAt(appcomeTm)은 반차 시작으로 당겨져 있어 공백을 못 본다.
+      punchIn: hhmm(r.comeTm) || null,
+      punchOut: hhmm(r.leaveTm) || null,
       resultNm: r.attresultNm === '-' ? null : r.attresultNm,
       leaveNm: r.atNm || null,
       atCd: r.atCd ? String(r.atCd) : null,           // 근태 항목 코드 (무급휴가 1303 등)

@@ -14,6 +14,9 @@ const MAX_MEMBERS = 200;          // 팀당
 const MAX_PEOPLE = 5000;          // 기기 간 방 목록 동기화용
 const MAX_FEEDBACK = 500;         // 개선 요청. 넘치면 오래된 것부터 버린다
 const MAX_ROOMS = 30;             // 1인당
+const MAX_USAGE = 5000;           // 사용 중 신호 (기기 수)
+const DAY_MS = 24 * 60 * 60 * 1000;
+const USAGE_STALE_MS = 90 * DAY_MS;
 // 방 목록은 근무 기록과 달리 오래 들고 있어야 한다 — 며칠 쉬었다고 지워지면 안 된다.
 const PEOPLE_STALE_MS = 90 * 24 * 60 * 60 * 1000;
 // 보여 주려는 건 "오늘 누가 언제 퇴근하나" 다. 사흘을 들고 있으면 그만둔 사람이나
@@ -24,7 +27,7 @@ const STALE_MS = 36 * 60 * 60 * 1000;
 class Store {
   constructor(file) {
     this.file = file;
-    this.data = { teams: {}, people: {}, feedback: [] };
+    this.data = { teams: {}, people: {}, feedback: [], usage: {} };
     this.dirty = false;
     this.load();
     // 몰아서 쓴다. 게시가 몰려도 디스크를 계속 두들기지 않는다.
@@ -41,7 +44,8 @@ class Store {
       if (!this.data.teams) this.data.teams = {};
       if (!this.data.people) this.data.people = {};
       if (!Array.isArray(this.data.feedback)) this.data.feedback = [];
-    } catch (_) { this.data = { teams: {}, people: {}, feedback: [] }; }
+      if (!this.data.usage || typeof this.data.usage !== 'object') this.data.usage = {};
+    } catch (_) { this.data = { teams: {}, people: {}, feedback: [], usage: {} }; }
   }
 
   flush() {
@@ -110,6 +114,10 @@ class Store {
         delete this.data.teams[id]; this.dirty = true;
       }
     }
+    const ucut = Date.now() - USAGE_STALE_MS;
+    for (const [u, x] of Object.entries(this.data.usage || {})) {
+      if ((x.at || 0) < ucut) { delete this.data.usage[u]; this.dirty = true; }
+    }
     const pcut = Date.now() - PEOPLE_STALE_MS;
     for (const [id, p] of Object.entries(this.data.people || {})) {
       if ((p.at || 0) < pcut) { delete this.data.people[id]; this.dirty = true; }
@@ -140,6 +148,35 @@ class Store {
     const gone = before - this.data.feedback.length;
     if (gone) this.dirty = true;
     return gone;
+  }
+
+  // ── 사용 중 신호 ──────────────────────────────────────────────────
+  //
+  // 기기마다 무작위 ID 하나. 누군지는 모른다 — 몇 대가 쓰는지만 센다.
+  ping(u, v, p) {
+    const cur = this.data.usage[u];
+    if (!cur && Object.keys(this.data.usage).length >= MAX_USAGE) return false;
+    const now = Date.now();
+    this.data.usage[u] = { v, p, first: (cur && cur.first) || now, at: now };
+    this.dirty = true;
+    return true;
+  }
+
+  usage() {
+    const now = Date.now();
+    const all = Object.values(this.data.usage);
+    const within = (ms) => all.filter((x) => now - x.at < ms);
+    const by = (list, k) => list.reduce((o, x) => ((o[x[k] || '?'] = (o[x[k] || '?'] || 0) + 1), o), {});
+    const d7 = within(7 * DAY_MS);
+    return {
+      d1: within(DAY_MS).length,
+      d7: d7.length,
+      d30: within(30 * DAY_MS).length,
+      total: all.length,                                   // 90일 안에 한 번이라도
+      new7: all.filter((x) => now - x.first < 7 * DAY_MS).length,
+      platform7: by(d7, 'p'),
+      version7: by(d7, 'v'),
+    };
   }
 
   // ── 기기 간 방 목록 ────────────────────────────────────────────────

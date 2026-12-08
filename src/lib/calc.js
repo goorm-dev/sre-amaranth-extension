@@ -79,11 +79,14 @@
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
   function leaveGapMin(r, leaves, breakMin) {
-    if (!r.leaveNm || !r.inAt || !r.outAt || !(r.workedMin > 0)) return 0;
+    // 실제 타각으로 본다. inAt 은 인정 출근(appcomeTm)이라 반차 날엔 반차 시작(09:00)으로
+    // 당겨져 있다 — 그걸 쓰면 공백이 늘 0이 된다 (1.8.20 이 그랬다).
+    const pin = r.punchIn || r.inAt, pout = r.punchOut || r.outAt;
+    if (!r.leaveNm || !pin || !pout || !(r.workedMin > 0)) return 0;
     const day = (leaves || []).filter((lv) => (lv.kind || 'leave') === 'leave'
       && lv.startKey === r.key && lv.endKey === r.key && lv.startMin != null && lv.endMin != null);
     if (!day.length) return 0;
-    const inM = hhmmToMin(r.inAt), outM = hhmmToMin(r.outAt);
+    const inM = hhmmToMin(pin), outM = hhmmToMin(pout);
     if (outM <= inM) return 0;
     let gap = 0, credit = 0, absorbed = 0;
     for (const lv of day) {

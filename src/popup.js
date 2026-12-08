@@ -3,6 +3,7 @@
   const $ = (id) => document.getElementById(id);
   let viewMonth = T.monthKey(new Date());
   let state = { rows: [], leaves: [], plans: {}, holidays: null, live: null, loading: false, error: null, at: null };
+  GW.feedback.ping('ext', chrome.runtime.getManifest().version);   // 사용 중 신호 (하루 한 번, 이름 없이)
 
   const shiftMonth = (mKey, d) => {
     const [y, m] = mKey.split('-').map(Number);

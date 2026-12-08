@@ -1,7 +1,8 @@
 // 화면 orchestration. 계산은 전부 lib/calc.js (확장과 동일한 파일) 가 한다.
 (function () {
   // 개선 요청에 같이 보낼 버전. 앱은 manifest 가 없어 여기 적어 둔다.
-  const APP_VER = 'app 1.5.7';
+  // app/set-version.sh 가 package.json 의 version 으로 고쳐 쓴다 — 손으로 바꾸지 않는다.
+  const APP_VER = 'app 1.5.19';
   const T = GW.time;
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g,
@@ -407,6 +408,8 @@
 
   const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform
     && window.Capacitor.isNativePlatform());
+  // 사용 중 신호 (하루 한 번, 이름 없이). 웹과 APK 를 나눠 센다.
+  GW.feedback.ping(isNative() ? 'apk' : 'web', APP_VER.replace(/^app /, ''));
 
   async function openApproval(hash) {
     // 네이티브는 검증된 경로 그대로 — 두 가지를 다 태운다(v1.1.0 APK 와 동일).

@@ -26,4 +26,6 @@ if [ -n "$CUR" ] && [ "$CUR" -gt "$CODE" ]; then
 fi
 
 sed -i '' "s/versionCode .*/versionCode $CODE/; s/versionName \".*\"/versionName \"$V\"/" "$G"
+# 앱 화면이 아는 버전(개선 요청·사용 중 신호에 실림)도 같이 맞춘다.
+sed -i '' "s/const APP_VER = 'app [0-9.]*';/const APP_VER = 'app $V';/" www/app.js
 echo "  versionName $V · versionCode $CODE"
