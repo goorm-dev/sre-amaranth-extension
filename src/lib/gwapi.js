@@ -192,8 +192,9 @@
   }
 
   // 신청 구간 길이(분). "0900"~"1400" → 300
+  const hhmmMin = (v) => (/^\d{4}$/.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(2)) : null);
   function spanOf(startTm, endTm) {
-    const p = (v) => (/^\d{4}$/.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(2)) : null);
+    const p = hhmmMin;
     const a = p(startTm);
     const b = p(endTm);
     if (a == null || b == null) return null;
@@ -234,6 +235,8 @@
           stateNm: a.approStateNm,
           pending: a.approState !== '1',
           spanMin: spanOf(a.startTm, a.endTm),
+          startMin: hhmmMin(a.startTm),                      // 분 단위 시각 (반차 공백 계산용)
+          endMin: hhmmMin(a.endTm),
           portion: portionOf(name),
         };
       });

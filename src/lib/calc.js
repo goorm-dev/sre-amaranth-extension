@@ -68,6 +68,39 @@
     return h * 60 + m;
   }
 
+  // 반차와 타각 사이 공백.
+  //
+  // 서버는 반차가 결재되면 반차 끝 ~ 출근(오후반차면 퇴근 ~ 반차 시작) 사이 빈 시간까지
+  // 인정근무에 넣는다. 일하지 않은 시간이라 나중에 인사팀이 일괄로 지운다.
+  //   예) 오전반차 09:00~13:00, 14:00 출근 → 13~14시 1시간이 인정근무에 붙는다.
+  // 그래서 보여줄 때는 뺀다. 다만 서버 값이 "반차 + 실근무" 를 넘는 만큼까지만 뺀다 —
+  // 인사팀이 지우고 나면 넘는 게 없어 자동으로 0이 된다 (두 번 빼지 않는다).
+  const LUNCH_ST = 12 * 60, LUNCH_ED = 13 * 60;
+  const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
+
+  function leaveGapMin(r, leaves, breakMin) {
+    if (!r.leaveNm || !r.inAt || !r.outAt || !(r.workedMin > 0)) return 0;
+    const day = (leaves || []).filter((lv) => (lv.kind || 'leave') === 'leave'
+      && lv.startKey === r.key && lv.endKey === r.key && lv.startMin != null && lv.endMin != null);
+    if (!day.length) return 0;
+    const inM = hhmmToMin(r.inAt), outM = hhmmToMin(r.outAt);
+    if (outM <= inM) return 0;
+    let gap = 0, credit = 0, absorbed = 0;
+    for (const lv of day) {
+      const c = creditFromSpan(lv.spanMin, breakMin);
+      credit += c ? c.min : 0;
+      absorbed += c ? c.breakUsed : 0;
+      // 점심(12~13시)은 원래 일하는 시간이 아니라 공백이 아니다.
+      if (lv.endMin <= inM) gap += (inM - lv.endMin) - overlap(lv.endMin, inM, LUNCH_ST, LUNCH_ED);
+      else if (lv.startMin >= outM) gap += (lv.startMin - outM) - overlap(outM, lv.startMin, LUNCH_ST, LUNCH_ED);
+    }
+    if (gap <= 0) return 0;
+    const brk = Math.max(0, (breakMin || 0) - absorbed);
+    const actual = (outM - inM) - Math.min(brk, overlap(inM, outM, LUNCH_ST, LUNCH_ED));
+    const excess = r.workedMin - (credit + actual);
+    return Math.max(0, Math.min(gap, excess));
+  }
+
   function summarize({ rows, leaves, plans, holidays }, settings, monthKey, now) {
     const T = GW.time;
     const base = now || new Date();
@@ -111,9 +144,13 @@
       // 사용자가 "이 날은 N시간만 하겠다"고 정해둔 날. 마감 전이고 근무일일 때만 의미가 있다.
       const planned = (plans || {})[r.key];
       const planMin = (!settled && isWorkday && planned != null) ? planned : null;
+      const gapMin = serverApplied ? leaveGapMin(r, leaves, settings.breakMinutes) : 0;
       // 휴게·외출 신청은 건드리지 않는다. 결재가 끝나면 서버가 인정근무에 반영한다.
       return {
         ...r,
+        workedMin: (r.workedMin || 0) - gapMin,
+        rawWorkedMin: r.workedMin,
+        gapMin,                                   // 반차 공백으로 뺀 시간 (서버가 지우면 0)
         standardMin,
         estimated: !settled && standardMin > 0,
         creditMin,
@@ -136,6 +173,7 @@
     // 쉬는 날에 일한 시간. 소정에는 안 들어가지만 보이기는 해야 한다.
     const offDayWorkMin = month.reduce((a, r) => a + (r.standardMin > 0 ? 0 : r.workedMin), 0);
     const creditMin = month.reduce((a, r) => a + r.creditMin, 0);
+    const gapMin = month.reduce((a, r) => a + r.gapMin, 0);
     const fulfilledMin = workedMin + creditMin;
     const remainingMin = requiredMin - fulfilledMin;
 
@@ -208,7 +246,7 @@
       remainingWorkdays,
       isTodayWorkday: !!(todayRow && todayRow.standardMin > 0),
       todayRow,
-      paceMin, avgNeededMin, dailyMin, estimatedCount, offDayWorkMin,
+      paceMin, avgNeededMin, dailyMin, estimatedCount, offDayWorkMin, gapMin,
       holidaySource: holidays && holidays.complete ? 'server' : 'table',
       anomalies,
       openWorkdays: openDays.length,
@@ -234,8 +272,15 @@
     };
     const inMin = hm(inAt);
     // 휴게는 하루 한 번. 휴가 구간(예: 오전반차 09:00~14:00)이 이미 썼으면 또 빼지 않는다.
-    // 여기에 휴게·외출 신청분을 더한다 — 근로시간에서 빠지므로 퇴근이 그만큼 밀린다.
     const brk = Math.max(0, (settings.breakMinutes || 0) - ((row && row.leaveBreakMin) || 0));
+    // 점심 휴게는 12:00~13:00 고정이다. 실제로 빠지는 건 근무 구간이 그 시간과 겹치는 만큼뿐이다.
+    //
+    // 서버도 그렇게 센다 — 오전반차 날 14:39~21:07 을 일하면 인정근무가 388분이다
+    // (6시간 28분 그대로, 휴게를 빼지 않았다). 예전에는 출근 시각과 상관없이 퇴근 목표에
+    // 휴게 1시간을 늘 더해서, 반차 뒤 오후에 출근하면 "휴게 포함 5시간" 이 찍혔다.
+    // 13시 이후에 출근하는 날(반차·지각 모두)은 이제 휴게 없이 센다.
+    const lunchIn = (from, to) => (brk <= 0 ? 0
+      : Math.min(brk, Math.max(0, Math.min(to, LUNCH_ED) - Math.max(from, LUNCH_ST))));
 
     // 반차를 썼으면 그만큼 오늘 채워야 할 시간이 줄어든다.
     const creditMin = (row && row.creditMin) || 0;
@@ -249,14 +294,17 @@
       // 집계된 인정근무가 있으면 그 값을, 없으면 타각 기준으로 환산한다.
       const workedMin = row && row.workedMin > 0
         ? row.workedMin
-        : Math.max(0, hm(outAt) - inMin - brk);
+        : Math.max(0, hm(outAt) - inMin - lunchIn(inMin, hm(outAt)));
       return { done: true, inAt, outAt, workedMin };
     }
 
-    const base = inMin + brk;
+    // workMin 만큼 일하고 나가는 시각. 그 사이에 점심이 끼면 겹치는 만큼 밀린다.
+    // 점심은 최대 brk 분이라, 그만큼 늘려 잡은 구간과의 겹침이 곧 밀리는 양이다
+    // (11:30 출근 · 4시간 → 12~13시를 쉬고 16:30. 12:20 출근 → 40분만 쉬고 17:00).
+    const outOf = (workMin) => inMin + workMin + lunchIn(inMin, inMin + workMin + brk);
     const at = (workMin) => {
       // 반올림을 먼저 한다 — 시·분으로 나눈 뒤 분만 반올림하면 17:60 이 된다.
-      const t = Math.round(base + workMin);
+      const t = Math.round(outOf(workMin));
       return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
     };
 
@@ -267,15 +315,12 @@
     // 그래야 경과 + 남은 = 오늘 필요 시간이 맞는다.
     // 뺄 수 있는 건 실제로 쓰는 휴게뿐이다 — 오전반차처럼 휴가 구간이 휴게를 이미
     // 흡수한 날은 brk 가 0 이라 쭉 일하므로 뺄 게 없다.
-    const LUNCH_ST = 12 * 60, LUNCH_ED = 13 * 60;
-    const lunchIn = (from, to) => (brk <= 0 ? 0
-      : Math.min(brk, Math.max(0, Math.min(to, LUNCH_ED) - Math.max(from, LUNCH_ST))));
 
     // 이미 쓴 점심을 뺀 실근무 시간.
     const elapsedMin = Math.max(0, nowMin - inMin - lunchIn(inMin, nowMin));
     // 각 퇴근 시각까지 더 일해야 하는 시간. 아직 안 쓴 점심을 뺀다.
     const leftTo = (workMin) => {
-      const out = base + workMin;
+      const out = outOf(workMin);
       return out - nowMin - lunchIn(nowMin, out);
     };
 

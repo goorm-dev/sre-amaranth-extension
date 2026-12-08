@@ -198,6 +198,8 @@
           stateNm: a.approStateNm,
           pending: a.approState !== '1',
           spanMin: spanOf(a.startTm, a.endTm),
+          startMin: ((v) => (/^\d{4}$/.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(2)) : null))(a.startTm),   // 반차 공백 계산용
+          endMin: ((v) => (/^\d{4}$/.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(2)) : null))(a.endTm),
           portion: portionOf(n),
         };
       });
