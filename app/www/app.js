@@ -2,7 +2,7 @@
 (function () {
   // 개선 요청에 같이 보낼 버전. 앱은 manifest 가 없어 여기 적어 둔다.
   // app/set-version.sh 가 package.json 의 version 으로 고쳐 쓴다 — 손으로 바꾸지 않는다.
-  const APP_VER = 'app 1.5.19';
+  const APP_VER = 'app 1.5.20';
   const T = GW.time;
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g,

@@ -76,6 +76,7 @@
   // 그래서 보여줄 때는 뺀다. 다만 서버 값이 "반차 + 실근무" 를 넘는 만큼까지만 뺀다 —
   // 인사팀이 지우고 나면 넘는 게 없어 자동으로 0이 된다 (두 번 빼지 않는다).
   const LUNCH_ST = 12 * 60, LUNCH_ED = 13 * 60;
+  const DAY_START = 7 * 60 + 30;   // 근무 인정 시작 07:30
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
   function leaveGapMin(r, leaves, breakMin) {
@@ -273,7 +274,9 @@
       const [h, m] = t.split(':').map(Number);
       return h * 60 + m;
     };
-    const inMin = hm(inAt);
+    // 근무 인정은 07:30 부터다. 그 전에 찍어도 07:30 출근으로 센다
+    // (07:22 출근 → 최소 퇴근 16:22 가 아니라 16:30). 화면의 출근 시각은 실제 타각 그대로 둔다.
+    const inMin = Math.max(hm(inAt), DAY_START);
     // 휴게는 하루 한 번. 휴가 구간(예: 오전반차 09:00~14:00)이 이미 썼으면 또 빼지 않는다.
     const brk = Math.max(0, (settings.breakMinutes || 0) - ((row && row.leaveBreakMin) || 0));
     // 점심 휴게는 12:00~13:00 고정이다. 실제로 빠지는 건 근무 구간이 그 시간과 겹치는 만큼뿐이다.

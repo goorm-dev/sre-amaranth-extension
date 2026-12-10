@@ -232,7 +232,8 @@
     const fallback = { workedMin: m.workedMin, leftMin: m.leftMin };
     // 퇴근한 사람은 시간이 더 흐르지 않는다. 휴가도 마찬가지.
     if (!m || m.done || m.leaveNm) return fallback;
-    const inMin = hm(m.inAt);
+    // 근무 인정은 07:30 부터다 (lib/calc.js todayPlan 과 같다).
+    const inMin = m.inAt == null || hm(m.inAt) == null ? null : Math.max(hm(m.inAt), 7 * 60 + 30);
     const outMin = hm(m.outAt);
     // 예전 판본은 brkMin 을 안 보낸다. 그때는 올라온 값을 그대로 쓴다 —
     // 점심을 모르고 계산하면 12~13시에 한 시간씩 어긋난다.
