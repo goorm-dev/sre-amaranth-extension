@@ -171,7 +171,7 @@ function sanitize(b) {
   };
 }
 
-const server = http.createServer(async (req, res) => {
+async function route(req, res) {
   const url = new URL(req.url, 'http://x');
   cors(res, req.headers.origin);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -326,6 +326,18 @@ const server = http.createServer(async (req, res) => {
     return send(res, 405, { error: 'method not allowed' });
   } catch (e) {
     return send(res, e.code === 413 ? 413 : 400, { error: e.message || 'bad request' });
+  }
+}
+
+// 어느 경로든 예외가 새면 프로세스가 죽는다 (Node 22 는 처리 안 된 reject 에서 종료).
+// 실제로 2026-12-14 19:31 KST 에 깨진 JSON 본문 하나로 API 가 죽고 재시작됐다 —
+// /api/feedback · /api/me 의 readBody 가 try 밖에 있었다. 여기서 한 번에 받는다.
+const server = http.createServer(async (req, res) => {
+  try {
+    await route(req, res);
+  } catch (e) {
+    if (res.headersSent) { res.end(); return; }
+    send(res, e.code === 413 ? 413 : 400, { error: (e && e.message) || 'bad request' });
   }
 });
 
