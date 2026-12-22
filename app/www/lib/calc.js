@@ -80,27 +80,48 @@
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
   function leaveGapMin(r, leaves, breakMin) {
-    // 실제 타각으로 본다. inAt 은 인정 출근(appcomeTm)이라 반차 날엔 반차 시작(09:00)으로
-    // 당겨져 있다 — 그걸 쓰면 공백이 늘 0이 된다 (1.8.20 이 그랬다).
-    const pin = r.punchIn || r.inAt, pout = r.punchOut || r.outAt;
-    if (!r.leaveNm || !pin || !pout || !(r.workedMin > 0)) return 0;
+    if (!r.leaveNm || !(r.workedMin > 0)) return 0;
     const day = (leaves || []).filter((lv) => (lv.kind || 'leave') === 'leave'
       && lv.startKey === r.key && lv.endKey === r.key && lv.startMin != null && lv.endMin != null);
     if (!day.length) return 0;
-    const inM = hhmmToMin(pin), outM = hhmmToMin(pout);
-    if (outM <= inM) return 0;
-    let gap = 0, credit = 0, absorbed = 0;
+
+    // 그날 "채워진" 구간들: 휴가 구간 + 실제 근무 구간.
+    // 실제 타각(punchIn/Out)만 쓴다. inAt 은 인정 출근(appcomeTm)이라 반차 날엔 반차 시작으로
+    // 당겨져 있다 — 그걸 쓰면 공백이 늘 0이 된다 (1.8.20 이 그랬다).
+    // 타각이 없으면(오전·오후 반차를 다 쓰고 출근 안 한 날) 휴가 구간만 본다.
+    const spans = day.map((lv) => [lv.startMin, lv.endMin]);
+    let credit = 0, absorbed = 0;
     for (const lv of day) {
       const c = creditFromSpan(lv.spanMin, breakMin);
       credit += c ? c.min : 0;
       absorbed += c ? c.breakUsed : 0;
-      // 점심(12~13시)은 원래 일하는 시간이 아니라 공백이 아니다.
-      if (lv.endMin <= inM) gap += (inM - lv.endMin) - overlap(lv.endMin, inM, LUNCH_ST, LUNCH_ED);
-      else if (lv.startMin >= outM) gap += (lv.startMin - outM) - overlap(outM, lv.startMin, LUNCH_ST, LUNCH_ED);
+    }
+    let actual = 0;
+    if (r.punchIn && r.punchOut) {
+      const inM = hhmmToMin(r.punchIn), outM = hhmmToMin(r.punchOut);
+      if (outM > inM) {
+        spans.push([inM, outM]);
+        const brk = Math.max(0, (breakMin || 0) - absorbed);
+        actual = (outM - inM) - Math.min(brk, overlap(inM, outM, LUNCH_ST, LUNCH_ED));
+        // 휴게 신청(예: 17~18시)은 근무 중에 빠진 시간이다. 서버도 인정근무에서 뺀다.
+        for (const b of (leaves || [])) {
+          if (b.kind !== 'break' || b.startKey !== r.key || b.startMin == null || b.endMin == null) continue;
+          actual -= overlap(inM, outM, b.startMin, b.endMin);
+        }
+      }
+    }
+
+    // 첫 구간 시작~마지막 구간 끝 사이에서 어느 구간에도 안 덮인 시간이 공백이다.
+    // 반차 끝~출근, 퇴근~반차 시작, 오전반차~오후반차 사이가 모두 여기 잡힌다.
+    // 점심(12~13시)은 원래 일하는 시간이 아니라 공백에서 뺀다.
+    spans.sort((x, y) => x[0] - y[0]);
+    let gap = 0, end = spans[0][1];
+    for (const [st, ed] of spans.slice(1)) {
+      if (st > end) gap += (st - end) - overlap(end, st, LUNCH_ST, LUNCH_ED);
+      end = Math.max(end, ed);
     }
     if (gap <= 0) return 0;
-    const brk = Math.max(0, (breakMin || 0) - absorbed);
-    const actual = (outM - inM) - Math.min(brk, overlap(inM, outM, LUNCH_ST, LUNCH_ED));
+    // 서버 값이 "휴가 인정 + 실근무" 를 넘는 만큼까지만 뺀다 — 인사팀이 지우면 0이 된다.
     const excess = r.workedMin - (credit + actual);
     return Math.max(0, Math.min(gap, excess));
   }
