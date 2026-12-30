@@ -2,7 +2,7 @@
 (function () {
   // 개선 요청에 같이 보낼 버전. 앱은 manifest 가 없어 여기 적어 둔다.
   // app/set-version.sh 가 package.json 의 version 으로 고쳐 쓴다 — 손으로 바꾸지 않는다.
-  const APP_VER = 'app 1.5.21';
+  const APP_VER = 'app 1.5.22';
   const T = GW.time;
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g,
@@ -170,8 +170,9 @@
     $('rows').innerHTML = [
       row('이번 달 인정근무', T.fmtDuration(s.workedMin)),
       s.creditMin ? row('휴가 인정 (예정)', T.fmtDuration(s.creditMin)) : '',
-      // 반차 끝~출근 사이 빈 시간. 서버가 인정근무에 넣지만 인사팀이 나중에 지운다.
-      s.gapMin ? row('반차 공백 제외', `−${T.fmtDuration(s.gapMin)}`) : '',
+      // 휴가 날을 "휴가 + 실제 근무" 로 다시 센 만큼. 서버(아마란스) 값이 틀려 인사팀이
+      // 월말·익월 초에 일괄로 고친다 — 고쳐지면 0이 된다.
+      s.adjMin ? row('휴가 날 보정', `${s.adjMin > 0 ? '+' : '−'}${T.fmtDuration(Math.abs(s.adjMin))}`) : '',
       // 쉬는 날 근무는 소정을 대체하지 않는다(보상휴가로 나간다). 그래도 한 일이
       // 사라져 보이면 안 되므로 따로 적는다.
       s.offDayWorkMin ? row('쉬는 날 근무', `${T.fmtDuration(s.offDayWorkMin)} (보상휴가)`) : '',

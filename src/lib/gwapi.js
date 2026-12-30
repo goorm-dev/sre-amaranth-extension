@@ -137,6 +137,8 @@
       inAt: hhmm(r.appcomeTm) || hhmm(r.comeTm),
       outAt: hhmm(r.appleaveTm) || hhmm(r.leaveTm),
       // 실제 타각. 반차 날 inAt(appcomeTm)은 반차 시작으로 당겨져 있어 공백을 못 본다.
+      // 서버 기본 인정근무. appworkTotalTm 과의 차이가 회사가 얹어 주는 시간(스마트데이 등)이다.
+      baseMin: r.appworkTm != null ? r.appworkTm : null,
       punchIn: hhmm(r.comeTm) || null,
       punchOut: hhmm(r.leaveTm) || null,
       resultNm: r.attresultNm === '-' ? null : r.attresultNm,  // 정상근무 / 휴일 / 지각 / 부족 …
